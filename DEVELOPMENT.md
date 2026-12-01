@@ -82,7 +82,9 @@ zeniki/
 │   │   └── utils/           # Utility types
 │   └── index.ts             # Main entry point
 ├── test/                     # Unit tests
-│   ├── setup.ts             # Jest configuration
+│   ├── setup.ts             # Test setup (preloaded via node --import)
+│   ├── helpers/
+│   │   └── mock-fetch.ts    # node:test fetch mocking helpers
 │   ├── netbox-driver.test.ts
 │   ├── nam-v2-driver.test.ts
 │   ├── query-builder.test.ts
@@ -130,35 +132,48 @@ cp examples/secrets.yaml.example secrets/secrets.yaml
 Follow the sub-driver architecture pattern used by NetBox driver:
 
 **1. Create Main Driver Class** (extends `ZenikiCoreDriver`)
+
 ```typescript
 // src/core/tools/myapi/myapi-driver.ts
 export class MyApiDriver extends ZenikiCoreDriver {
   public resources: MyApiResourcesSubDriver;
-  
+
   constructor(config: RequestConfig) {
     super(config);
     this.resources = new MyApiResourcesSubDriver(config);
   }
-  
+
   // Generic methods for custom endpoints
-  async getByUrl<T>(url: string, params?: any): Promise<T> { }
-  async getPaginatedByUrl<T>(url: string, params?: any, follow?: boolean): Promise<T> { }
+  async getByUrl<T>(url: string, params?: any): Promise<T> {}
+  async getPaginatedByUrl<T>(
+    url: string,
+    params?: any,
+    follow?: boolean,
+  ): Promise<T> {}
 }
 ```
 
 **2. Create Sub-Drivers** (one per resource type)
+
 ```typescript
 // src/core/tools/myapi/resources/myapi-resources-sub_driver.ts
 export class MyApiResourcesSubDriver extends ZenikiCoreDriver {
-  async getResource(id: number, params?: any): Promise<Resource> { }
-  async getResources(params?: any, follow?: boolean): Promise<PaginatedResponse<Resource>> { }
-  async addResource(data: Resource, id?: number): Promise<Resource> { }
-  async patchResource(updates: Partial<Resource>, id: number): Promise<Resource> { }
-  async deleteResourceById(id: number, params?: any): Promise<void> { }
+  async getResource(id: number, params?: any): Promise<Resource> {}
+  async getResources(
+    params?: any,
+    follow?: boolean,
+  ): Promise<PaginatedResponse<Resource>> {}
+  async addResource(data: Resource, id?: number): Promise<Resource> {}
+  async patchResource(
+    updates: Partial<Resource>,
+    id: number,
+  ): Promise<Resource> {}
+  async deleteResourceById(id: number, params?: any): Promise<void> {}
 }
 ```
 
 **3. Define Types**
+
 ```typescript
 // src/types/tools/myapi/resource.ts
 export interface Resource {
@@ -176,13 +191,15 @@ export interface MyApiParams {
 ```
 
 **4. Export from Index**
+
 ```typescript
 // src/index.ts
-export { MyApiDriver } from './core/tools/myapi/myapi-driver';
-export type { Resource, MyApiParams } from './types/tools/myapi';
+export { MyApiDriver } from "./core/tools/myapi/myapi-driver";
+export type { Resource, MyApiParams } from "./types/tools/myapi";
 ```
 
 **Example: NetBox Driver Structure**
+
 ```typescript
 // Main driver initializes all sub-drivers
 export class NetboxDriver extends ZenikiCoreDriver {
@@ -193,7 +210,7 @@ export class NetboxDriver extends ZenikiCoreDriver {
   public tenants: NetboxTenantsSubDriver;
   public tags: NetboxTagsSubDriver;
   public custom_fields: NetboxCustomFieldsSubDriver;
-  
+
   constructor(config: RequestConfig) {
     super(config);
     this.prefixes = new NetboxPrefixesSubDriver(config);
@@ -204,15 +221,20 @@ export class NetboxDriver extends ZenikiCoreDriver {
 
 // Usage pattern
 const netbox = new NetboxDriver({ baseURL, headers });
-await netbox.prefixes.addPrefix({ prefix: '10.0.0.0/24' });
+await netbox.prefixes.addPrefix({ prefix: "10.0.0.0/24" });
 await netbox.devices.getDevices({ site: 1 });
 ```
 
 #### Complete Implementation Example
 
 **Main Driver Implementation** (`src/core/tools/netbox/netbox-driver.ts`)
-```typescript
-import { ZenikiCoreDriver, RequestConfig, ResponseGeneric } from "../../base/zeniki-core-driver";
+
+````typescript
+import {
+  ZenikiCoreDriver,
+  RequestConfig,
+  ResponseGeneric,
+} from "../../base/zeniki-core-driver";
 import { NetboxPrefixesSubDriver } from "./ipam/netbox-prefixes-sub_driver";
 import { NetboxParams } from "../../../types/tools/netbox/shared/netbox-params";
 import { HTTPError } from "../../../types";
@@ -248,18 +270,26 @@ export class NetboxDriver extends ZenikiCoreDriver {
     const fullUrl = url.startsWith("http") ? url : this.config.baseURL + url;
     const response = await this.get<T>(
       fullUrl + queryBuilderSync(params as any),
-      { ...this.config, method: "GET" }
+      { ...this.config, method: "GET" },
     );
 
     if (response.ok) {
       return await response.json();
     } else {
-      throw new HTTPError(`${response?.status} ${response.statusText}`, response.status, response);
+      throw new HTTPError(
+        `${response?.status} ${response.statusText}`,
+        response.status,
+        response,
+      );
     }
   }
 
   // Generic paginated method
-  async getPaginatedByUrl<T>(url: string, params?: NetboxParams, follow = false): Promise<T> {
+  async getPaginatedByUrl<T>(
+    url: string,
+    params?: NetboxParams,
+    follow = false,
+  ): Promise<T> {
     if (follow) {
       const response = await this.next<T>(url, params);
       return await response.json();
@@ -268,22 +298,29 @@ export class NetboxDriver extends ZenikiCoreDriver {
     const fullUrl = url.startsWith("http") ? url : this.config.baseURL + url;
     const response = await this.get<T>(
       fullUrl + queryBuilderSync(params as any),
-      { ...this.config, method: "GET" }
+      { ...this.config, method: "GET" },
     );
 
     if (response.ok) {
       return await response.json();
     } else {
-      throw new HTTPError(`${response?.status} ${response.statusText}`, response.status, response);
+      throw new HTTPError(
+        `${response?.status} ${response.statusText}`,
+        response.status,
+        response,
+      );
     }
   }
 
   // Protected pagination helper
-  protected async next<T>(path: string, params?: any): Promise<ResponseGeneric<T>> {
+  protected async next<T>(
+    path: string,
+    params?: any,
+  ): Promise<ResponseGeneric<T>> {
     let tmp: any[] = [];
     let res = await this.get<any>(
       this.config.baseURL + path + queryBuilderSync(params),
-      { ...this.config, method: "GET" }
+      { ...this.config, method: "GET" },
     );
     let data = await res.json();
     tmp = data.results || [];
@@ -298,16 +335,26 @@ export class NetboxDriver extends ZenikiCoreDriver {
 
     return {
       ...res,
-      json: async () => ({ ...data, results: tmp, count: tmp.length })
+      json: async () => ({ ...data, results: tmp, count: tmp.length }),
     } as ResponseGeneric<T>;
   }
 }
-```
+````
 
 **Sub-Driver Implementation** (`src/core/tools/netbox/ipam/netbox-prefixes-sub_driver.ts`)
-```typescript
-import { ZenikiCoreDriver, RequestConfig, ResponseGeneric } from "../../../base/zeniki-core-driver";
-import { NetboxPrefix, NetboxPaginated, NetboxParams, HTTPError } from "../../../../types";
+
+````typescript
+import {
+  ZenikiCoreDriver,
+  RequestConfig,
+  ResponseGeneric,
+} from "../../../base/zeniki-core-driver";
+import {
+  NetboxPrefix,
+  NetboxPaginated,
+  NetboxParams,
+  HTTPError,
+} from "../../../../types";
 import { queryBuilderSync } from "../../../utils";
 
 /**
@@ -327,33 +374,49 @@ export class NetboxPrefixesSubDriver extends ZenikiCoreDriver {
   // Get single resource
   async getPrefix(id: number, params?: NetboxParams): Promise<NetboxPrefix> {
     const response = await this.get<NetboxPrefix>(
-      this.config.baseURL + `/ipam/prefixes/${id}/` + queryBuilderSync(params as any),
-      { ...this.config, method: "GET" }
+      this.config.baseURL +
+        `/ipam/prefixes/${id}/` +
+        queryBuilderSync(params as any),
+      { ...this.config, method: "GET" },
     );
 
     if (response.ok) {
       return await response.json();
     } else {
-      throw new HTTPError(`${response?.status} ${response.statusText}`, response.status, response);
+      throw new HTTPError(
+        `${response?.status} ${response.statusText}`,
+        response.status,
+        response,
+      );
     }
   }
 
   // Get paginated list
-  async getPrefixes(params?: NetboxParams, follow = false): Promise<NetboxPaginated<NetboxPrefix>> {
+  async getPrefixes(
+    params?: NetboxParams,
+    follow = false,
+  ): Promise<NetboxPaginated<NetboxPrefix>> {
     if (follow) {
-      const response = await this.next<NetboxPaginated<NetboxPrefix>>(`/ipam/prefixes/`, params);
+      const response = await this.next<NetboxPaginated<NetboxPrefix>>(
+        `/ipam/prefixes/`,
+        params,
+      );
       return await response.json();
     }
 
     const response = await this.get<NetboxPaginated<NetboxPrefix>>(
       this.config.baseURL + `/ipam/prefixes/` + queryBuilderSync(params as any),
-      { ...this.config, method: "GET" }
+      { ...this.config, method: "GET" },
     );
 
     if (response.ok) {
       return await response.json();
     } else {
-      throw new HTTPError(`${response?.status} ${response.statusText}`, response.status, response);
+      throw new HTTPError(
+        `${response?.status} ${response.statusText}`,
+        response.status,
+        response,
+      );
     }
   }
 
@@ -361,27 +424,38 @@ export class NetboxPrefixesSubDriver extends ZenikiCoreDriver {
   async addPrefix(prefix: NetboxPrefix, id?: number): Promise<NetboxPrefix> {
     const response = await this.post<NetboxPrefix>(
       this.config.baseURL + (id ? `/ipam/prefixes/${id}/` : `/ipam/prefixes/`),
-      { ...this.config, method: "POST", body: JSON.stringify(prefix) }
+      { ...this.config, method: "POST", body: JSON.stringify(prefix) },
     );
 
     if (response.ok) {
       return await response.json();
     } else {
-      throw new HTTPError(`${response?.status} ${response.statusText}`, response.status, response);
+      throw new HTTPError(
+        `${response?.status} ${response.statusText}`,
+        response.status,
+        response,
+      );
     }
   }
 
   // Partial update
-  async patchPrefix(prefix: Partial<NetboxPrefix>, id?: number): Promise<NetboxPrefix> {
+  async patchPrefix(
+    prefix: Partial<NetboxPrefix>,
+    id?: number,
+  ): Promise<NetboxPrefix> {
     const response = await this.patch<NetboxPrefix>(
       this.config.baseURL + (id ? `/ipam/prefixes/${id}/` : `/ipam/prefixes/`),
-      { ...this.config, method: "PATCH", body: JSON.stringify(prefix) }
+      { ...this.config, method: "PATCH", body: JSON.stringify(prefix) },
     );
 
     if (response.ok) {
       return await response.json();
     } else {
-      throw new HTTPError(`${response?.status} ${response.statusText}`, response.status, response);
+      throw new HTTPError(
+        `${response?.status} ${response.statusText}`,
+        response.status,
+        response,
+      );
     }
   }
 
@@ -389,13 +463,17 @@ export class NetboxPrefixesSubDriver extends ZenikiCoreDriver {
   async updatePrefix(prefix: NetboxPrefix, id?: number): Promise<NetboxPrefix> {
     const response = await this.put<NetboxPrefix>(
       this.config.baseURL + (id ? `/ipam/prefixes/${id}/` : `/ipam/prefixes/`),
-      { ...this.config, method: "PUT", body: JSON.stringify(prefix) }
+      { ...this.config, method: "PUT", body: JSON.stringify(prefix) },
     );
 
     if (response.ok) {
       return await response.json();
     } else {
-      throw new HTTPError(`${response?.status} ${response.statusText}`, response.status, response);
+      throw new HTTPError(
+        `${response?.status} ${response.statusText}`,
+        response.status,
+        response,
+      );
     }
   }
 
@@ -403,22 +481,29 @@ export class NetboxPrefixesSubDriver extends ZenikiCoreDriver {
   async deletePrefixById(id: number): Promise<NetboxPrefix> {
     const response = await this.delete<NetboxPrefix>(
       this.config.baseURL + `/ipam/prefixes/${id}/`,
-      { ...this.config, method: "DELETE" }
+      { ...this.config, method: "DELETE" },
     );
 
     if (response.ok) {
       return await response.json();
     } else {
-      throw new HTTPError(`${response?.status} ${response.statusText}`, response.status, response);
+      throw new HTTPError(
+        `${response?.status} ${response.statusText}`,
+        response.status,
+        response,
+      );
     }
   }
 
   // Protected pagination helper (same as main driver)
-  protected async next<T>(path: string, params?: any): Promise<ResponseGeneric<T>> {
+  protected async next<T>(
+    path: string,
+    params?: any,
+  ): Promise<ResponseGeneric<T>> {
     let tmp: any[] = [];
     let res = await this.get<any>(
       this.config.baseURL + path + queryBuilderSync(params),
-      { ...this.config, method: "GET" }
+      { ...this.config, method: "GET" },
     );
     let data = await res.json();
     tmp = data.results || [];
@@ -433,11 +518,11 @@ export class NetboxPrefixesSubDriver extends ZenikiCoreDriver {
 
     return {
       ...res,
-      json: async () => ({ ...data, results: tmp, count: tmp.length })
+      json: async () => ({ ...data, results: tmp, count: tmp.length }),
     } as ResponseGeneric<T>;
   }
 }
-```
+````
 
 **Key Implementation Patterns:**
 
@@ -490,8 +575,8 @@ git push origin feature/amazing-feature
 
 ### Unit Tests
 
-- Use Jest with ts-jest for TypeScript support
-- Mock native fetch API for HTTP operations
+- Use the native Node.js test runner (`node:test` + `node:assert`); TypeScript is loaded via `tsx`
+- Mock native fetch API with `test/helpers/mock-fetch.ts`
 - Test all CRUD operations and edge cases
 - Aim for high code coverage
 
@@ -523,7 +608,7 @@ The project uses strict TypeScript configuration:
 ### Development Dependencies
 
 - TypeScript 5.9+
-- Jest with ts-jest
+- Native Node.js test runner (`node:test`, Node.js 24+) with tsx as TypeScript loader
 - @types packages for type definitions
 
 ## Publishing
