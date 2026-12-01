@@ -4,13 +4,13 @@
  * Covers CRUD operations for NetBox integrators and API endpoints
  */
 
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { NAMv2Driver } from '../src/core/tools/nhn/nam-v2/nam-v2-driver';
 import { NAMNetboxIntegrator, NAMAPIEndpoint, HTTPError } from '../src/types';
 import { NAMResponse } from '../src/types/tools/nhn/nam-v2/shared/nam-response';
 import { NAMParams } from '../src/types/tools/nhn/nam-v2/shared/nam-params';
-
-// Mock fetch globally
-global.fetch = jest.fn();
+import { errorResponse, fetchCall, jsonResponse, mockFetch } from './helpers/mock-fetch';
 
 describe('NAMv2Driver', () => {
   let driver: NAMv2Driver;
@@ -18,9 +18,6 @@ describe('NAMv2Driver', () => {
   const mockToken = 'test-token-123';
 
   beforeEach(() => {
-    // Reset fetch mock before each test
-    (fetch as jest.Mock).mockReset();
-
     // Initialize driver
     driver = new NAMv2Driver({
       baseURL: mockBaseURL,
@@ -29,6 +26,11 @@ describe('NAMv2Driver', () => {
         'Content-Type': 'application/json'
       }
     });
+  });
+
+  afterEach(() => {
+    // Restore the real fetch after each test
+    mock.restoreAll();
   });
 
   describe('NetBox Integrator Operations', () => {
@@ -43,57 +45,36 @@ describe('NAMv2Driver', () => {
 
     describe('getNetboxIntegrator', () => {
       it('should fetch a single integrator by ID', async () => {
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(mockIntegrator)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(mockIntegrator));
 
         const result = await driver.netbox_integrators.getNetboxIntegrator('674d7b2c8f1e4a1b2c3d4e5f');
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/vendors/netbox/netbox-integrators/674d7b2c8f1e4a1b2c3d4e5f/`,
-          expect.objectContaining({
-            method: 'GET',
-            headers: expect.objectContaining({
-              'Authorization': `Bearer ${mockToken}`
-            })
-          })
-        );
-        expect(result).toEqual(mockIntegrator);
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/vendors/netbox/netbox-integrators/674d7b2c8f1e4a1b2c3d4e5f/`);
+        assert.equal(init.method, 'GET');
+        assert.equal(init.headers?.Authorization, `Bearer ${mockToken}`);
+        assert.deepEqual(result, mockIntegrator);
       });
 
       it('should include query parameters when provided', async () => {
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(mockIntegrator)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(mockIntegrator));
 
         const params: NAMParams = { expand: 1, expand_fields: ['endpoints'] };
         await driver.netbox_integrators.getNetboxIntegrator('674d7b2c8f1e4a1b2c3d4e5f', params);
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/vendors/netbox/netbox-integrators/674d7b2c8f1e4a1b2c3d4e5f/?expand=1&expand_fields=endpoints`,
-          expect.any(Object)
+        assert.equal(
+          fetchCall(fetchMock).url,
+          `${mockBaseURL}/vendors/netbox/netbox-integrators/674d7b2c8f1e4a1b2c3d4e5f/?expand=1&expand_fields=endpoints`
         );
       });
 
       it('should throw HTTPError on failed request', async () => {
-        const mockResponse = {
-          ok: false,
-          status: 404,
-          statusText: 'Not Found'
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        mockFetch(errorResponse(404, 'Not Found'));
 
-        await expect(
-          driver.netbox_integrators.getNetboxIntegrator('invalid-id')
-        ).rejects.toThrow(HTTPError);
+        await assert.rejects(
+          driver.netbox_integrators.getNetboxIntegrator('invalid-id'),
+          HTTPError
+        );
       });
     });
 
@@ -104,39 +85,26 @@ describe('NAMv2Driver', () => {
           results: [mockIntegrator, { ...mockIntegrator, _id: '674d7b2c8f1e4a1b2c3d4e61' }]
         };
 
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(mockPaginatedResponse)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(mockPaginatedResponse));
 
         const result = await driver.netbox_integrators.getNetboxIntegrators();
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/vendors/netbox/netbox-integrators/`,
-          expect.objectContaining({ method: 'GET' })
-        );
-        expect(result).toEqual(mockPaginatedResponse);
-        expect(result?.results).toHaveLength(2);
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/vendors/netbox/netbox-integrators/`);
+        assert.equal(init.method, 'GET');
+        assert.deepEqual(result, mockPaginatedResponse);
+        assert.equal(result?.results.length, 2);
       });
 
       it('should support filtering parameters', async () => {
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue({ count: 1, results: [mockIntegrator] })
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse({ count: 1, results: [mockIntegrator] }));
 
         const params: NAMParams = { q: 'high', pageSize: 50 };
         await driver.netbox_integrators.getNetboxIntegrators(params);
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/vendors/netbox/netbox-integrators/?q=high&pageSize=50`,
-          expect.any(Object)
+        assert.equal(
+          fetchCall(fetchMock).url,
+          `${mockBaseURL}/vendors/netbox/netbox-integrators/?q=high&pageSize=50`
         );
       });
     });
@@ -151,37 +119,26 @@ describe('NAMv2Driver', () => {
           fortigate_endpoints: []
         };
 
-        const mockResponse = {
-          ok: true,
-          status: 201,
-          statusText: 'Created',
-          json: jest.fn().mockResolvedValue({ ...newIntegrator, _id: '674d7b2c8f1e4a1b2c3d4e62' })
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(
+          jsonResponse({ ...newIntegrator, _id: '674d7b2c8f1e4a1b2c3d4e62' }, 201, 'Created')
+        );
 
         const result = await driver.netbox_integrators.addNetboxIntegrator(newIntegrator);
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/vendors/netbox/netbox-integrators/`,
-          expect.objectContaining({
-            method: 'POST',
-            body: JSON.stringify(newIntegrator)
-          })
-        );
-        expect(result?._id).toBe('674d7b2c8f1e4a1b2c3d4e62');
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/vendors/netbox/netbox-integrators/`);
+        assert.equal(init.method, 'POST');
+        assert.equal(init.body, JSON.stringify(newIntegrator));
+        assert.equal(result?._id, '674d7b2c8f1e4a1b2c3d4e62');
       });
 
       it('should throw HTTPError on validation failure', async () => {
-        const mockResponse = {
-          ok: false,
-          status: 400,
-          statusText: 'Bad Request'
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        mockFetch(errorResponse(400, 'Bad Request'));
 
-        await expect(
-          driver.netbox_integrators.addNetboxIntegrator({} as NAMNetboxIntegrator)
-        ).rejects.toThrow(HTTPError);
+        await assert.rejects(
+          driver.netbox_integrators.addNetboxIntegrator({} as NAMNetboxIntegrator),
+          HTTPError
+        );
       });
     });
 
@@ -190,25 +147,16 @@ describe('NAMv2Driver', () => {
         const updates: Partial<NAMNetboxIntegrator> = { enabled: false, sync_priority: 'low' };
         const updatedIntegrator = { ...mockIntegrator, ...updates };
 
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(updatedIntegrator)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(updatedIntegrator));
 
         const result = await driver.netbox_integrators.patchNetboxIntegrator('674d7b2c8f1e4a1b2c3d4e5f', updates);
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/vendors/netbox/netbox-integrators/674d7b2c8f1e4a1b2c3d4e5f/`,
-          expect.objectContaining({
-            method: 'PATCH',
-            body: JSON.stringify(updates)
-          })
-        );
-        expect(result?.enabled).toBe(false);
-        expect(result?.sync_priority).toBe('low');
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/vendors/netbox/netbox-integrators/674d7b2c8f1e4a1b2c3d4e5f/`);
+        assert.equal(init.method, 'PATCH');
+        assert.equal(init.body, JSON.stringify(updates));
+        assert.equal(result?.enabled, false);
+        assert.equal(result?.sync_priority, 'low');
       });
     });
 
@@ -219,57 +167,37 @@ describe('NAMv2Driver', () => {
           name: 'replaced-integrator'
         };
 
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(replacement)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(replacement));
 
         const result = await driver.netbox_integrators.updateNetboxIntegrator('674d7b2c8f1e4a1b2c3d4e5f', replacement);
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/vendors/netbox/netbox-integrators/674d7b2c8f1e4a1b2c3d4e5f/`,
-          expect.objectContaining({
-            method: 'PUT',
-            body: JSON.stringify(replacement)
-          })
-        );
-        expect(result?.name).toBe('replaced-integrator');
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/vendors/netbox/netbox-integrators/674d7b2c8f1e4a1b2c3d4e5f/`);
+        assert.equal(init.method, 'PUT');
+        assert.equal(init.body, JSON.stringify(replacement));
+        assert.equal(result?.name, 'replaced-integrator');
       });
     });
 
     describe('deleteNetboxIntegrator', () => {
       it('should delete an integrator', async () => {
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(mockIntegrator)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(mockIntegrator));
 
         const result = await driver.netbox_integrators.deleteNetboxIntegrator('674d7b2c8f1e4a1b2c3d4e5f');
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/vendors/netbox/netbox-integrators/674d7b2c8f1e4a1b2c3d4e5f/`,
-          expect.objectContaining({ method: 'DELETE' })
-        );
-        expect(result).toEqual(mockIntegrator);
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/vendors/netbox/netbox-integrators/674d7b2c8f1e4a1b2c3d4e5f/`);
+        assert.equal(init.method, 'DELETE');
+        assert.deepEqual(result, mockIntegrator);
       });
 
       it('should throw HTTPError when integrator not found', async () => {
-        const mockResponse = {
-          ok: false,
-          status: 404,
-          statusText: 'Not Found'
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        mockFetch(errorResponse(404, 'Not Found'));
 
-        await expect(
-          driver.netbox_integrators.deleteNetboxIntegrator('invalid-id')
-        ).rejects.toThrow(HTTPError);
+        await assert.rejects(
+          driver.netbox_integrators.deleteNetboxIntegrator('invalid-id'),
+          HTTPError
+        );
       });
     });
   });
@@ -287,21 +215,14 @@ describe('NAMv2Driver', () => {
 
     describe('getApiEndpoint', () => {
       it('should fetch a single endpoint by ID', async () => {
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(mockEndpoint)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(mockEndpoint));
 
         const result = await driver.api_endpoints.getApiEndpoint('674d7b2c8f1e4a1b2c3d4e70');
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/settings/api-endpoints/674d7b2c8f1e4a1b2c3d4e70/`,
-          expect.objectContaining({ method: 'GET' })
-        );
-        expect(result).toEqual(mockEndpoint);
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/settings/api-endpoints/674d7b2c8f1e4a1b2c3d4e70/`);
+        assert.equal(init.method, 'GET');
+        assert.deepEqual(result, mockEndpoint);
       });
     });
 
@@ -312,22 +233,13 @@ describe('NAMv2Driver', () => {
           results: [mockEndpoint]
         };
 
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(mockPaginatedResponse)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(mockPaginatedResponse));
 
         const params: NAMParams = { q: 'netbox' };
         const result = await driver.api_endpoints.getApiEndpoints(params);
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/settings/api-endpoints/?q=netbox`,
-          expect.any(Object)
-        );
-        expect(result?.results).toHaveLength(1);
+        assert.equal(fetchCall(fetchMock).url, `${mockBaseURL}/settings/api-endpoints/?q=netbox`);
+        assert.equal(result?.results.length, 1);
       });
     });
 
@@ -341,24 +253,17 @@ describe('NAMv2Driver', () => {
           enabled: true
         };
 
-        const mockResponse = {
-          ok: true,
-          status: 201,
-          statusText: 'Created',
-          json: jest.fn().mockResolvedValue({ ...newEndpoint, _id: '674d7b2c8f1e4a1b2c3d4e71' })
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(
+          jsonResponse({ ...newEndpoint, _id: '674d7b2c8f1e4a1b2c3d4e71' }, 201, 'Created')
+        );
 
         const result = await driver.api_endpoints.addApiEndpoint(newEndpoint);
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/settings/api-endpoints/`,
-          expect.objectContaining({
-            method: 'POST',
-            body: JSON.stringify(newEndpoint)
-          })
-        );
-        expect(result?._id).toBe('674d7b2c8f1e4a1b2c3d4e71');
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/settings/api-endpoints/`);
+        assert.equal(init.method, 'POST');
+        assert.equal(init.body, JSON.stringify(newEndpoint));
+        assert.equal(result?._id, '674d7b2c8f1e4a1b2c3d4e71');
       });
     });
 
@@ -367,24 +272,15 @@ describe('NAMv2Driver', () => {
         const updates: Partial<NAMAPIEndpoint> = { enabled: false, key: 'new-token' };
         const updatedEndpoint = { ...mockEndpoint, ...updates };
 
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(updatedEndpoint)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(updatedEndpoint));
 
         const result = await driver.api_endpoints.patchApiEndpoint('674d7b2c8f1e4a1b2c3d4e70', updates);
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/settings/api-endpoints/674d7b2c8f1e4a1b2c3d4e70/`,
-          expect.objectContaining({
-            method: 'PATCH',
-            body: JSON.stringify(updates)
-          })
-        );
-        expect(result?.enabled).toBe(false);
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/settings/api-endpoints/674d7b2c8f1e4a1b2c3d4e70/`);
+        assert.equal(init.method, 'PATCH');
+        assert.equal(init.body, JSON.stringify(updates));
+        assert.equal(result?.enabled, false);
       });
     });
 
@@ -395,44 +291,28 @@ describe('NAMv2Driver', () => {
           name: 'replaced-endpoint'
         };
 
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(replacement)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(replacement));
 
         const result = await driver.api_endpoints.updateApiEndpoint('674d7b2c8f1e4a1b2c3d4e70', replacement);
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/settings/api-endpoints/674d7b2c8f1e4a1b2c3d4e70/`,
-          expect.objectContaining({
-            method: 'PUT',
-            body: JSON.stringify(replacement)
-          })
-        );
-        expect(result?.name).toBe('replaced-endpoint');
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/settings/api-endpoints/674d7b2c8f1e4a1b2c3d4e70/`);
+        assert.equal(init.method, 'PUT');
+        assert.equal(init.body, JSON.stringify(replacement));
+        assert.equal(result?.name, 'replaced-endpoint');
       });
     });
 
     describe('deleteApiEndpoint', () => {
       it('should delete an endpoint', async () => {
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(mockEndpoint)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(mockEndpoint));
 
         const result = await driver.api_endpoints.deleteApiEndpoint('674d7b2c8f1e4a1b2c3d4e70');
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/settings/api-endpoints/674d7b2c8f1e4a1b2c3d4e70/`,
-          expect.objectContaining({ method: 'DELETE' })
-        );
-        expect(result).toEqual(mockEndpoint);
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/settings/api-endpoints/674d7b2c8f1e4a1b2c3d4e70/`);
+        assert.equal(init.method, 'DELETE');
+        assert.deepEqual(result, mockEndpoint);
       });
     });
   });
@@ -441,57 +321,34 @@ describe('NAMv2Driver', () => {
     describe('getByUrl', () => {
       it('should fetch data from custom relative URL', async () => {
         const customData = { id: 1, name: 'test' };
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(customData)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(customData));
 
         const result = await driver.getByUrl('/custom/endpoint');
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/custom/endpoint`,
-          expect.objectContaining({ method: 'GET' })
-        );
-        expect(result).toEqual(customData);
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, `${mockBaseURL}/custom/endpoint`);
+        assert.equal(init.method, 'GET');
+        assert.deepEqual(result, customData);
       });
 
       it('should fetch data from absolute URL', async () => {
         const customData = { id: 2, name: 'absolute' };
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(customData)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(customData));
 
         const result = await driver.getByUrl('https://external.api.com/data');
 
-        expect(fetch).toHaveBeenCalledWith(
-          'https://external.api.com/data',
-          expect.objectContaining({ method: 'GET' })
-        );
-        expect(result).toEqual(customData);
+        const { url, init } = fetchCall(fetchMock);
+        assert.equal(url, 'https://external.api.com/data');
+        assert.equal(init.method, 'GET');
+        assert.deepEqual(result, customData);
       });
 
       it('should include query parameters', async () => {
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue({})
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse({}));
 
         await driver.getByUrl('/custom/endpoint', { q: 'active', pageSize: 10 });
 
-        expect(fetch).toHaveBeenCalledWith(
-          `${mockBaseURL}/custom/endpoint?q=active&pageSize=10`,
-          expect.any(Object)
-        );
+        assert.equal(fetchCall(fetchMock).url, `${mockBaseURL}/custom/endpoint?q=active&pageSize=10`);
       });
     });
 
@@ -503,18 +360,12 @@ describe('NAMv2Driver', () => {
           previous: null,
           results: [{ id: 1 }, { id: 2 }]
         };
-        const mockResponse = {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: jest.fn().mockResolvedValue(paginatedData)
-        };
-        (fetch as jest.Mock).mockResolvedValue(mockResponse);
+        const fetchMock = mockFetch(jsonResponse(paginatedData));
 
         const result = await driver.getPaginatedByUrl('/api/data', {}, false);
 
-        expect(fetch).toHaveBeenCalledTimes(1);
-        expect(result).toEqual(paginatedData);
+        assert.equal(fetchMock.mock.callCount(), 1);
+        assert.deepEqual(result, paginatedData);
       });
 
       it('should follow pagination when enabled', async () => {
@@ -529,93 +380,58 @@ describe('NAMv2Driver', () => {
           results: [{ id: 3 }, { id: 4 }]
         };
 
-        (fetch as jest.Mock)
-          .mockResolvedValueOnce({
-            ok: true,
-            status: 200,
-            json: jest.fn().mockResolvedValue(page1)
-          })
-          .mockResolvedValueOnce({
-            ok: true,
-            status: 200,
-            json: jest.fn().mockResolvedValue(page2)
-          });
+        const fetchMock = mockFetch(jsonResponse(page1), jsonResponse(page2));
 
-        const result = await driver.getPaginatedByUrl('/api/data', {}, true);
+        const result = await driver.getPaginatedByUrl<{ count: number; results: { id: number }[] }>('/api/data', {}, true);
 
-        expect(fetch).toHaveBeenCalledTimes(2);
-        expect(result).toBeDefined();
+        assert.equal(fetchMock.mock.callCount(), 2);
+        assert.deepEqual(result.results, [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]);
+        assert.equal(result.count, 4);
       });
     });
   });
 
   describe('Error Handling', () => {
     it('should throw HTTPError with status code', async () => {
-      const mockResponse = {
-        ok: false,
-        status: 500,
-        statusText: 'Internal Server Error'
-      };
-      (fetch as jest.Mock).mockResolvedValue(mockResponse);
+      mockFetch(errorResponse(500, 'Internal Server Error'));
 
-      try {
-        await driver.netbox_integrators.getNetboxIntegrator('test-id');
-        fail('Should have thrown HTTPError');
-      } catch (error) {
-        expect(error).toBeInstanceOf(HTTPError);
-        expect((error as HTTPError).code).toBe(500);
-        expect((error as HTTPError).message).toBe('500 Internal Server Error');
-      }
+      await assert.rejects(
+        driver.netbox_integrators.getNetboxIntegrator('test-id'),
+        (error: unknown) => {
+          assert.ok(error instanceof HTTPError);
+          assert.equal(error.code, 500);
+          assert.equal(error.message, '500 Internal Server Error');
+          return true;
+        }
+      );
     });
 
     it('should throw HTTPError on unauthorized request', async () => {
-      const mockResponse = {
-        ok: false,
-        status: 401,
-        statusText: 'Unauthorized'
-      };
-      (fetch as jest.Mock).mockResolvedValue(mockResponse);
+      mockFetch(errorResponse(401, 'Unauthorized'));
 
-      await expect(
-        driver.api_endpoints.getApiEndpoints()
-      ).rejects.toThrow(HTTPError);
+      await assert.rejects(driver.api_endpoints.getApiEndpoints(), HTTPError);
     });
   });
 
   describe('Query Parameter Handling', () => {
     it('should handle URLSearchParams correctly', async () => {
       const params = new URLSearchParams({ q: 'active', pageSize: '50' });
-      const mockResponse = {
-        ok: true,
-        status: 200,
-        statusText: 'OK',
-        json: jest.fn().mockResolvedValue({ count: 0, results: [] })
-      };
-      (fetch as jest.Mock).mockResolvedValue(mockResponse);
+      const fetchMock = mockFetch(jsonResponse({ count: 0, results: [] }));
 
       await driver.netbox_integrators.getNetboxIntegrators(params);
 
-      expect(fetch).toHaveBeenCalledWith(
-        `${mockBaseURL}/vendors/netbox/netbox-integrators/?q=active&pageSize=50`,
-        expect.any(Object)
+      assert.equal(
+        fetchCall(fetchMock).url,
+        `${mockBaseURL}/vendors/netbox/netbox-integrators/?q=active&pageSize=50`
       );
     });
 
     it('should handle empty parameters', async () => {
-      const mockResponse = {
-        ok: true,
-        status: 200,
-        statusText: 'OK',
-        json: jest.fn().mockResolvedValue({ count: 0, results: [] })
-      };
-      (fetch as jest.Mock).mockResolvedValue(mockResponse);
+      const fetchMock = mockFetch(jsonResponse({ count: 0, results: [] }));
 
       await driver.netbox_integrators.getNetboxIntegrators({});
 
-      expect(fetch).toHaveBeenCalledWith(
-        `${mockBaseURL}/vendors/netbox/netbox-integrators/`,
-        expect.any(Object)
-      );
+      assert.equal(fetchCall(fetchMock).url, `${mockBaseURL}/vendors/netbox/netbox-integrators/`);
     });
   });
 });

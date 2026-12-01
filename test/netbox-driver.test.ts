@@ -4,26 +4,23 @@
  * and automated prefix allocation with custom fields and choice sets.
  */
 
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { NetboxDriver } from '../src/core/tools/netbox/netbox-driver';
 import { NetboxPrefix } from '../src/types/tools/netbox/ipam/netbox-prefix';
 import { NetboxPaginated } from '../src/types/tools/netbox/shared/netbox-paginated';
 import { NetboxAvailablePrefix } from '../src/types/tools/netbox/shared/netbox-available-prefix';
-import { NetboxParams } from '../src/types/tools/netbox/shared/netbox-params';
 import {
   NHN_CommonNetboxExtraChoicesEnvironment,
   NHN_CommonNetboxExtraChoicesInfrastructure,
   NHN_CommonNetboxExtraChoicesPurpose,
 } from '../src/types/common/common-nhn-types';
+import { errorResponse, fetchCall, jsonResponse, mockFetch } from './helpers/mock-fetch';
 
 describe('NetboxDriver - Prefix Methods', () => {
   let driver: NetboxDriver;
-  let mockFetch: jest.Mock;
 
   beforeEach(() => {
-    // Create and set up mock fetch
-    mockFetch = jest.fn();
-    global.fetch = mockFetch;
-
     // Initialize NetboxDriver with test configuration
     driver = new NetboxDriver({
       baseURL: 'https://netbox.test.nhn.no/api',
@@ -35,8 +32,8 @@ describe('NetboxDriver - Prefix Methods', () => {
   });
 
   afterEach(() => {
-    // Clear all mocks after each test
-    jest.clearAllMocks();
+    // Restore the real fetch after each test
+    mock.restoreAll();
   });
 
   describe('getPrefix', () => {
@@ -70,29 +67,19 @@ describe('NetboxDriver - Prefix Methods', () => {
         _depth: 1,
       };
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => mockPrefix,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      const fetchMock = mockFetch(jsonResponse(mockPrefix));
 
       const result = await driver.prefixes.getPrefix(42);
 
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://netbox.test.nhn.no/api/ipam/prefixes/42/',
-        expect.objectContaining({
-          method: 'GET',
-          headers: expect.objectContaining({
-            Authorization: 'Token test-token-12345',
-          }),
-        })
-      );
-      expect(result).toEqual(mockPrefix);
-      expect(result?.prefix).toBe('192.168.100.0/24');
-      expect(result?.custom_fields?.domain).toBe('example.com');
-      expect(result?.custom_fields?.environment).toBe('prod');
+      assert.equal(fetchMock.mock.callCount(), 1);
+      const { url, init } = fetchCall(fetchMock);
+      assert.equal(url, 'https://netbox.test.nhn.no/api/ipam/prefixes/42/');
+      assert.equal(init.method, 'GET');
+      assert.equal(init.headers?.Authorization, 'Token test-token-12345');
+      assert.deepEqual(result, mockPrefix);
+      assert.equal(result?.prefix, '192.168.100.0/24');
+      assert.equal(result?.custom_fields?.domain, 'example.com');
+      assert.equal(result?.custom_fields?.environment, 'prod');
     });
 
     it('should retrieve prefix with query parameters', async () => {
@@ -105,33 +92,19 @@ describe('NetboxDriver - Prefix Methods', () => {
         is_pool: false,
       };
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => mockPrefix,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      const fetchMock = mockFetch(jsonResponse(mockPrefix));
 
       const params = { brief: true };
       const result = await driver.prefixes.getPrefix(42, params);
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('brief=true'),
-        expect.any(Object)
-      );
-      expect(result).toEqual(mockPrefix);
+      assert.match(fetchCall(fetchMock).url, /brief=true/);
+      assert.deepEqual(result, mockPrefix);
     });
 
     it('should throw HTTPError for non-existent prefix', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        statusText: 'Not Found',
-        json: async () => ({ detail: 'Not found.' }),
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      mockFetch(errorResponse(404, 'Not Found', { detail: 'Not found.' }));
 
-      await expect(driver.prefixes.getPrefix(9999)).rejects.toThrow('Not Found');
+      await assert.rejects(driver.prefixes.getPrefix(9999), { message: /Not Found/ });
     });
   });
 
@@ -173,20 +146,15 @@ describe('NetboxDriver - Prefix Methods', () => {
         ],
       };
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => mockResponse,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      const fetchMock = mockFetch(jsonResponse(mockResponse));
 
       const result = await driver.prefixes.getPrefixes();
 
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-      expect(result?.count).toBe(2);
-      expect(result?.results).toHaveLength(2);
-      expect(result?.results[0].prefix).toBe('10.0.0.0/8');
-      expect(result?.results[1].custom_fields?.environment).toBe('test');
+      assert.equal(fetchMock.mock.callCount(), 1);
+      assert.equal(result?.count, 2);
+      assert.equal(result?.results.length, 2);
+      assert.equal(result?.results[0].prefix, '10.0.0.0/8');
+      assert.equal(result?.results[1].custom_fields?.environment, 'test');
     });
 
     it('should filter prefixes with search parameters', async () => {
@@ -211,12 +179,7 @@ describe('NetboxDriver - Prefix Methods', () => {
         ],
       };
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => mockResponse,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      const fetchMock = mockFetch(jsonResponse(mockResponse));
 
       const params = {
         q: 'production',
@@ -228,16 +191,11 @@ describe('NetboxDriver - Prefix Methods', () => {
 
       const result = await driver.prefixes.getPrefixes(params, false);
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('q=production'),
-        expect.any(Object)
-      );
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('status=active'),
-        expect.any(Object)
-      );
-      expect(result?.count).toBe(1);
-      expect(result?.results[0].custom_fields?.environment).toBe('prod');
+      const { url } = fetchCall(fetchMock);
+      assert.match(url, /q=production/);
+      assert.match(url, /status=active/);
+      assert.equal(result?.count, 1);
+      assert.equal(result?.results[0].custom_fields?.environment, 'prod');
     });
 
     it('should follow pagination when follow=true', async () => {
@@ -290,26 +248,14 @@ describe('NetboxDriver - Prefix Methods', () => {
         ],
       };
 
-      mockFetch
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => mockPage1,
-          headers: new Headers({ 'content-type': 'application/json' }),
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => mockPage2,
-          headers: new Headers({ 'content-type': 'application/json' }),
-        });
+      const fetchMock = mockFetch(jsonResponse(mockPage1), jsonResponse(mockPage2));
 
       const result = await driver.prefixes.getPrefixes({ limit: 2 }, true);
 
-      expect(mockFetch).toHaveBeenCalledTimes(2);
-      expect(result?.count).toBe(3);
-      expect(result?.results).toHaveLength(3);
-      expect(result?.results[2].custom_fields?.environment).toBe('prod');
+      assert.equal(fetchMock.mock.callCount(), 2);
+      assert.equal(result?.count, 3);
+      assert.equal(result?.results.length, 3);
+      assert.equal(result?.results[2].custom_fields?.environment, 'prod');
     });
   });
 
@@ -328,23 +274,18 @@ describe('NetboxDriver - Prefix Methods', () => {
         },
       ];
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => mockAvailablePrefixes,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      const fetchMock = mockFetch(jsonResponse(mockAvailablePrefixes));
 
       const result = await driver.prefixes.getNextAvailablePrefix(42);
 
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://netbox.test.nhn.no/api/ipam/prefixes/42/available-prefixes/',
-        expect.any(Object)
+      assert.equal(fetchMock.mock.callCount(), 1);
+      assert.equal(
+        fetchCall(fetchMock).url,
+        'https://netbox.test.nhn.no/api/ipam/prefixes/42/available-prefixes/'
       );
-      expect(result).toHaveLength(2);
-      expect(result?.[0].prefix).toBe('192.168.100.0/25');
-      expect(result?.[1].prefix).toBe('192.168.100.128/25');
+      assert.equal(result?.length, 2);
+      assert.equal(result?.[0].prefix, '192.168.100.0/25');
+      assert.equal(result?.[1].prefix, '192.168.100.128/25');
     });
 
     it('should filter available prefixes by prefix length', async () => {
@@ -356,34 +297,20 @@ describe('NetboxDriver - Prefix Methods', () => {
         },
       ];
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => mockAvailablePrefixes,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      const fetchMock = mockFetch(jsonResponse(mockAvailablePrefixes));
 
       const params = { prefix_length: 24 };
       const result = await driver.prefixes.getNextAvailablePrefix(42, params);
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('prefix_length=24'),
-        expect.any(Object)
-      );
-      expect(result).toHaveLength(1);
-      expect(result?.[0].prefix).toBe('192.168.100.0/24');
+      assert.match(fetchCall(fetchMock).url, /prefix_length=24/);
+      assert.equal(result?.length, 1);
+      assert.equal(result?.[0].prefix, '192.168.100.0/24');
     });
 
     it('should throw HTTPError when no available prefixes found', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 400,
-        statusText: 'Bad Request',
-        json: async () => ({ detail: 'No available prefixes found.' }),
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      mockFetch(errorResponse(400, 'Bad Request', { detail: 'No available prefixes found.' }));
 
-      await expect(driver.prefixes.getNextAvailablePrefix(42)).rejects.toThrow('Bad Request');
+      await assert.rejects(driver.prefixes.getNextAvailablePrefix(42), { message: /Bad Request/ });
     });
   });
 
@@ -410,12 +337,7 @@ describe('NetboxDriver - Prefix Methods', () => {
         },
       ];
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 201,
-        json: async () => mockCreatedPrefix,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      const fetchMock = mockFetch(jsonResponse(mockCreatedPrefix, 201, 'Created'));
 
       const result = await driver.prefixes.registerNextAvailablePrefix(
         42,
@@ -431,23 +353,18 @@ describe('NetboxDriver - Prefix Methods', () => {
         }
       );
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://netbox.test.nhn.no/api/ipam/prefixes/42/available-prefixes/',
-        expect.objectContaining({
-          method: 'POST',
-          headers: expect.objectContaining({
-            'Content-Type': 'application/json',
-          }),
-          body: expect.stringContaining('"prefix_length":25'),
-        })
-      );
-      expect(result).toHaveLength(1);
-      expect(result?.[0].prefix).toBe('192.168.100.0/25');
+      const { url, init } = fetchCall(fetchMock);
+      assert.equal(url, 'https://netbox.test.nhn.no/api/ipam/prefixes/42/available-prefixes/');
+      assert.equal(init.method, 'POST');
+      assert.equal(init.headers?.['Content-Type'], 'application/json');
+      assert.match(String(init.body), /"prefix_length":25/);
+      assert.equal(result?.length, 1);
+      assert.equal(result?.[0].prefix, '192.168.100.0/25');
       const vlan = result?.[0].vlan;
       if (vlan && typeof vlan === 'object') {
-        expect(vlan.id).toBe(100);
+        assert.equal(vlan.id, 100);
       }
-      expect(result?.[0].custom_fields?.environment).toBe('prod');
+      assert.equal(result?.[0].custom_fields?.environment, 'prod');
     });
 
     it('should create prefix with minimal parameters', async () => {
@@ -464,23 +381,15 @@ describe('NetboxDriver - Prefix Methods', () => {
         },
       ];
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 201,
-        json: async () => mockCreatedPrefix,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      const fetchMock = mockFetch(jsonResponse(mockCreatedPrefix, 201, 'Created'));
 
       const result = await driver.prefixes.registerNextAvailablePrefix(42, 24);
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('/available-prefixes/'),
-        expect.objectContaining({
-          method: 'POST',
-          body: expect.stringContaining('"prefix_length":24'),
-        })
-      );
-      expect(result?.[0].prefix).toBe('192.168.101.0/24');
+      const { url, init } = fetchCall(fetchMock);
+      assert.match(url, /\/available-prefixes\//);
+      assert.equal(init.method, 'POST');
+      assert.match(String(init.body), /"prefix_length":24/);
+      assert.equal(result?.[0].prefix, '192.168.101.0/24');
     });
   });
 
@@ -517,26 +426,18 @@ describe('NetboxDriver - Prefix Methods', () => {
         last_updated: '2025-01-20T11:00:00.000000Z',
       };
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 201,
-        json: async () => mockCreatedPrefix,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      const fetchMock = mockFetch(jsonResponse(mockCreatedPrefix, 201, 'Created'));
 
       const result = await driver.prefixes.addPrefix(newPrefix);
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://netbox.test.nhn.no/api/ipam/prefixes/',
-        expect.objectContaining({
-          method: 'POST',
-          body: expect.stringContaining('"prefix":"172.16.50.0/24"'),
-        })
-      );
-      expect(result?.id).toBe(200);
-      expect(result?.prefix).toBe('172.16.50.0/24');
-      expect(result?.custom_fields?.domain).toBe('newprod.example.com');
-      expect(result?.custom_fields?.environment).toBe('dev');
+      const { url, init } = fetchCall(fetchMock);
+      assert.equal(url, 'https://netbox.test.nhn.no/api/ipam/prefixes/');
+      assert.equal(init.method, 'POST');
+      assert.match(String(init.body), /"prefix":"172\.16\.50\.0\/24"/);
+      assert.equal(result?.id, 200);
+      assert.equal(result?.prefix, '172.16.50.0/24');
+      assert.equal(result?.custom_fields?.domain, 'newprod.example.com');
+      assert.equal(result?.custom_fields?.environment, 'dev');
     });
 
     it('should create an IPv6 prefix', async () => {
@@ -563,18 +464,13 @@ describe('NetboxDriver - Prefix Methods', () => {
         last_updated: '2025-01-20T11:30:00.000000Z',
       };
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 201,
-        json: async () => mockCreatedPrefix,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      mockFetch(jsonResponse(mockCreatedPrefix, 201, 'Created'));
 
       const result = await driver.prefixes.addPrefix(newPrefix);
 
-      expect(result?.prefix).toBe('2001:db8::/64');
-      expect(result?.family?.value).toBe(6);
-      expect(result?.custom_fields?.purpose).toBe('mgmt');
+      assert.equal(result?.prefix, '2001:db8::/64');
+      assert.equal(result?.family?.value, 6);
+      assert.equal(result?.custom_fields?.purpose, 'mgmt');
     });
 
     it('should update existing prefix when ID provided', async () => {
@@ -601,23 +497,15 @@ describe('NetboxDriver - Prefix Methods', () => {
         last_updated: '2025-01-20T12:00:00.000000Z',
       };
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => mockUpdatedPrefix,
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      const fetchMock = mockFetch(jsonResponse(mockUpdatedPrefix));
 
       const result = await driver.prefixes.updatePrefix(updatePrefix, 42);
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://netbox.test.nhn.no/api/ipam/prefixes/42/',
-        expect.objectContaining({
-          method: 'PUT',
-        })
-      );
-      expect(result?.status).toBe('deprecated');
-      expect(result?.custom_fields?.purpose).toBe('archive');
+      const { url, init } = fetchCall(fetchMock);
+      assert.equal(url, 'https://netbox.test.nhn.no/api/ipam/prefixes/42/');
+      assert.equal(init.method, 'PUT');
+      assert.equal(result?.status, 'deprecated');
+      assert.equal(result?.custom_fields?.purpose, 'archive');
     });
 
     it('should throw HTTPError on creation failure', async () => {
@@ -626,15 +514,11 @@ describe('NetboxDriver - Prefix Methods', () => {
         status: 'active',
       };
 
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 400,
-        statusText: 'Bad Request',
-        json: async () => ({ prefix: ['Enter a valid IPv4 or IPv6 prefix.'] }),
-        headers: new Headers({ 'content-type': 'application/json' }),
-      });
+      mockFetch(
+        errorResponse(400, 'Bad Request', { prefix: ['Enter a valid IPv4 or IPv6 prefix.'] })
+      );
 
-      await expect(driver.prefixes.addPrefix(newPrefix)).rejects.toThrow('Bad Request');
+      await assert.rejects(driver.prefixes.addPrefix(newPrefix), { message: /Bad Request/ });
     });
   });
 });
