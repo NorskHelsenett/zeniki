@@ -4,6 +4,8 @@
  * with various input types including objects and URLSearchParams
  */
 
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
 import { queryBuilder, queryBuilderSync } from '../src/core/utils/query-builder';
 
 describe('queryBuilder (async)', () => {
@@ -15,7 +17,7 @@ describe('queryBuilder (async)', () => {
         search: 'example'
       };
       const result = await queryBuilder(params);
-      expect(result).toBe('?limit=50&offset=0&search=example');
+      assert.equal(result, '?limit=50&offset=0&search=example');
     });
 
     it('should handle numeric values', async () => {
@@ -24,7 +26,7 @@ describe('queryBuilder (async)', () => {
         size: '25'
       };
       const result = await queryBuilder(params);
-      expect(result).toBe('?page=1&size=25');
+      assert.equal(result, '?page=1&size=25');
     });
 
     it('should encode special characters', async () => {
@@ -33,14 +35,14 @@ describe('queryBuilder (async)', () => {
         description: 'DMZ & firewall'
       };
       const result = await queryBuilder(params);
-      expect(result).toContain('search=example+with+spaces');
-      expect(result).toContain('description=DMZ+%26+firewall');
+      assert.ok(result.includes('search=example+with+spaces'), `got ${result}`);
+      assert.ok(result.includes('description=DMZ+%26+firewall'), `got ${result}`);
     });
 
     it('should handle empty object', async () => {
       const params = {};
       const result = await queryBuilder(params);
-      expect(result).toBe('');
+      assert.equal(result, '');
     });
 
     it('should handle NetBox-style filters', async () => {
@@ -50,7 +52,7 @@ describe('queryBuilder (async)', () => {
         site_id: '1'
       };
       const result = await queryBuilder(params);
-      expect(result).toBe('?status=active&family=4&site_id=1');
+      assert.equal(result, '?status=active&family=4&site_id=1');
     });
 
     it('should handle complex NetBox filters', async () => {
@@ -59,8 +61,8 @@ describe('queryBuilder (async)', () => {
         created__gte: '2025-01-01'
       };
       const result = await queryBuilder(params);
-      expect(result).toContain('description__icontains=network');
-      expect(result).toContain('created__gte=2025-01-01');
+      assert.ok(result.includes('description__icontains=network'), `got ${result}`);
+      assert.ok(result.includes('created__gte=2025-01-01'), `got ${result}`);
     });
 
     it('should handle URL-encoded values', async () => {
@@ -68,7 +70,7 @@ describe('queryBuilder (async)', () => {
         within_include: '10.0.0.0/8'
       };
       const result = await queryBuilder(params);
-      expect(result).toBe('?within_include=10.0.0.0%2F8');
+      assert.equal(result, '?within_include=10.0.0.0%2F8');
     });
   });
 
@@ -79,13 +81,13 @@ describe('queryBuilder (async)', () => {
         limit: '100'
       });
       const result = await queryBuilder(urlParams);
-      expect(result).toBe('?page=1&limit=100');
+      assert.equal(result, '?page=1&limit=100');
     });
 
     it('should handle empty URLSearchParams', async () => {
       const urlParams = new URLSearchParams();
       const result = await queryBuilder(urlParams);
-      expect(result).toBe('');
+      assert.equal(result, '');
     });
 
     it('should handle URLSearchParams with special characters', async () => {
@@ -94,8 +96,8 @@ describe('queryBuilder (async)', () => {
         filter: 'a&b'
       });
       const result = await queryBuilder(urlParams);
-      expect(result).toContain('search=test+value');
-      expect(result).toContain('filter=a%26b');
+      assert.ok(result.includes('search=test+value'), `got ${result}`);
+      assert.ok(result.includes('filter=a%26b'), `got ${result}`);
     });
 
     it('should handle URLSearchParams with multiple values', async () => {
@@ -103,26 +105,26 @@ describe('queryBuilder (async)', () => {
       urlParams.append('tag', 'network');
       urlParams.append('tag', 'production');
       const result = await queryBuilder(urlParams);
-      expect(result).toContain('tag=network');
-      expect(result).toContain('tag=production');
+      assert.ok(result.includes('tag=network'), `got ${result}`);
+      assert.ok(result.includes('tag=production'), `got ${result}`);
     });
   });
 
   describe('edge cases', () => {
     it('should handle null input', async () => {
       const result = await queryBuilder(null as any);
-      expect(result).toBe('');
+      assert.equal(result, '');
     });
 
     it('should handle undefined input', async () => {
       const result = await queryBuilder(undefined as any);
-      expect(result).toBe('');
+      assert.equal(result, '');
     });
 
     it('should handle single parameter', async () => {
       const params = { id: '123' };
       const result = await queryBuilder(params);
-      expect(result).toBe('?id=123');
+      assert.equal(result, '?id=123');
     });
   });
 });
@@ -136,7 +138,7 @@ describe('queryBuilderSync (sync)', () => {
         search: 'example'
       };
       const result = queryBuilderSync(params);
-      expect(result).toBe('?limit=50&offset=0&search=example');
+      assert.equal(result, '?limit=50&offset=0&search=example');
     });
 
     it('should handle numeric values', () => {
@@ -145,7 +147,7 @@ describe('queryBuilderSync (sync)', () => {
         size: '25'
       };
       const result = queryBuilderSync(params);
-      expect(result).toBe('?page=1&size=25');
+      assert.equal(result, '?page=1&size=25');
     });
 
     it('should encode special characters', () => {
@@ -154,14 +156,14 @@ describe('queryBuilderSync (sync)', () => {
         description: 'DMZ & firewall'
       };
       const result = queryBuilderSync(params);
-      expect(result).toContain('search=example+with+spaces');
-      expect(result).toContain('description=DMZ+%26+firewall');
+      assert.ok(result.includes('search=example+with+spaces'), `got ${result}`);
+      assert.ok(result.includes('description=DMZ+%26+firewall'), `got ${result}`);
     });
 
     it('should handle empty object', () => {
       const params = {};
       const result = queryBuilderSync(params);
-      expect(result).toBe('');
+      assert.equal(result, '');
     });
 
     it('should handle NetBox-style filters', () => {
@@ -171,7 +173,7 @@ describe('queryBuilderSync (sync)', () => {
         site_id: '1'
       };
       const result = queryBuilderSync(params);
-      expect(result).toBe('?status=active&family=4&site_id=1');
+      assert.equal(result, '?status=active&family=4&site_id=1');
     });
 
     it('should handle complex NetBox filters', () => {
@@ -180,8 +182,8 @@ describe('queryBuilderSync (sync)', () => {
         created__gte: '2025-01-01'
       };
       const result = queryBuilderSync(params);
-      expect(result).toContain('description__icontains=network');
-      expect(result).toContain('created__gte=2025-01-01');
+      assert.ok(result.includes('description__icontains=network'), `got ${result}`);
+      assert.ok(result.includes('created__gte=2025-01-01'), `got ${result}`);
     });
 
     it('should handle URL-encoded values', () => {
@@ -189,7 +191,7 @@ describe('queryBuilderSync (sync)', () => {
         within_include: '10.0.0.0/8'
       };
       const result = queryBuilderSync(params);
-      expect(result).toBe('?within_include=10.0.0.0%2F8');
+      assert.equal(result, '?within_include=10.0.0.0%2F8');
     });
   });
 
@@ -200,13 +202,13 @@ describe('queryBuilderSync (sync)', () => {
         limit: '100'
       });
       const result = queryBuilderSync(urlParams);
-      expect(result).toBe('?page=1&limit=100');
+      assert.equal(result, '?page=1&limit=100');
     });
 
     it('should handle empty URLSearchParams', () => {
       const urlParams = new URLSearchParams();
       const result = queryBuilderSync(urlParams);
-      expect(result).toBe('');
+      assert.equal(result, '');
     });
 
     it('should handle URLSearchParams with special characters', () => {
@@ -215,8 +217,8 @@ describe('queryBuilderSync (sync)', () => {
         filter: 'a&b'
       });
       const result = queryBuilderSync(urlParams);
-      expect(result).toContain('search=test+value');
-      expect(result).toContain('filter=a%26b');
+      assert.ok(result.includes('search=test+value'), `got ${result}`);
+      assert.ok(result.includes('filter=a%26b'), `got ${result}`);
     });
 
     it('should handle URLSearchParams with multiple values', () => {
@@ -224,32 +226,32 @@ describe('queryBuilderSync (sync)', () => {
       urlParams.append('tag', 'network');
       urlParams.append('tag', 'production');
       const result = queryBuilderSync(urlParams);
-      expect(result).toContain('tag=network');
-      expect(result).toContain('tag=production');
+      assert.ok(result.includes('tag=network'), `got ${result}`);
+      assert.ok(result.includes('tag=production'), `got ${result}`);
     });
 
     it('should handle URLSearchParams with vlan_id', () => {
       const urlParams = new URLSearchParams({ vlan_id: '100' });
       const result = queryBuilderSync(urlParams);
-      expect(result).toBe('?vlan_id=100');
+      assert.equal(result, '?vlan_id=100');
     });
   });
 
   describe('edge cases', () => {
     it('should handle null input', () => {
       const result = queryBuilderSync(null as any);
-      expect(result).toBe('');
+      assert.equal(result, '');
     });
 
     it('should handle undefined input', () => {
       const result = queryBuilderSync(undefined as any);
-      expect(result).toBe('');
+      assert.equal(result, '');
     });
 
     it('should handle single parameter', () => {
       const params = { id: '123' };
       const result = queryBuilderSync(params);
-      expect(result).toBe('?id=123');
+      assert.equal(result, '?id=123');
     });
   });
 });
@@ -263,7 +265,7 @@ describe('queryBuilder vs queryBuilderSync', () => {
     };
     const asyncResult = await queryBuilder(params);
     const syncResult = queryBuilderSync(params);
-    expect(asyncResult).toBe(syncResult);
+    assert.equal(asyncResult, syncResult);
   });
 
   it('should produce identical results for the same URLSearchParams', async () => {
@@ -273,13 +275,13 @@ describe('queryBuilder vs queryBuilderSync', () => {
     });
     const asyncResult = await queryBuilder(urlParams);
     const syncResult = queryBuilderSync(urlParams);
-    expect(asyncResult).toBe(syncResult);
+    assert.equal(asyncResult, syncResult);
   });
 
   it('should both handle empty inputs identically', async () => {
     const asyncResult = await queryBuilder({});
     const syncResult = queryBuilderSync({});
-    expect(asyncResult).toBe(syncResult);
-    expect(asyncResult).toBe('');
+    assert.equal(asyncResult, syncResult);
+    assert.equal(asyncResult, '');
   });
 });
