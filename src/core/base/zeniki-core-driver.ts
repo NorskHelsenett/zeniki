@@ -20,6 +20,9 @@ import { isDevMode } from "../utils/is-dev-mode";
  * Response interface with typed JSON parsing.
  */
 export interface ResponseGeneric<T> extends Response {
+  readonly ok: boolean
+  readonly status: number
+  readonly statusText: string
   json(): Promise<T>;
 }
 

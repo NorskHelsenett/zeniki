@@ -217,9 +217,14 @@ export class NAMv2Driver extends ZenikiCoreDriver {
       }
       index += params.count;
     }
-    // Return ResponseGeneric wrapper with aggregated data
+    // Return ResponseGeneric wrapper with aggregated data.
+    // Response fields are prototype getters, so spreading `res` alone drops them.
     return {
       ...res,
+      ok: res.ok,
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
       json: async () => ({
         ...data,
         results: tmp,
